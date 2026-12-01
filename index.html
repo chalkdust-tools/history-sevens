@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'">
+<meta name="description" content="4つの地域の歴史カードを年代順につなぐ七並べ。ナポレオン・マキャヴェリ・家康を相手に、ブラウザですぐ遊べます。">
+<meta property="og:title" content="History Sevens ― 歴史をつなぐ ―">
+<meta property="og:description" content="4つの地域の歴史カードを年代順につなぐ七並べ。ブラウザですぐ遊べます。">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%2316241f'/%3E%3Crect x='6' y='6' width='52' height='52' rx='8' fill='none' stroke='%23c9a24a' stroke-width='3'/%3E%3Ctext x='32' y='47' font-size='40' text-anchor='middle' fill='%23f3e3b5' font-family='serif' font-weight='700'%3E7%3C/text%3E%3C/svg%3E">
+<meta name="theme-color" content="#16241f">
+<title>History Sevens ― 歴史をつなぐ ―</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<noscript><p style="padding:16px">このゲームを遊ぶには、ブラウザの JavaScript を有効にしてください。</p></noscript>
+
+<!-- タイトル画面（配り番号などの指定がないときに最初に出す） -->
+<section id="cover" class="cover" aria-labelledby="coverTitle" hidden>
+  <div class="cv-in">
+    <p class="cv-kicker">歴史カード × 七並べ</p>
+    <h1 id="coverTitle" class="cv-title">History Sevens<small>― 歴史をつなぐ ―</small></h1>
+    <div class="cv-cards" aria-hidden="true"><span class="cv-c c1"><b>6</b><i>1600</i><em>関ヶ原の戦い</em></span><span class="cv-c c2 seven"><b>7</b><i>1603</i><em>江戸幕府を開く</em></span><span class="cv-c c3"><b>8</b><i>1615</i><em>大坂夏の陣</em></span></div>
+    <p class="cv-lead">4つの地域の歴史カードを、7番から年代順につないでいく七並べ。<br>性格のちがう3人の CPU と対戦します。1局3〜5分。</p>
+    <div class="cv-foes" id="coverFoes"></div>
+    <div class="cv-acts">
+      <button type="button" class="cv-btn primary" data-cv="start">対戦をはじめる</button>
+      <button type="button" class="cv-btn" data-cv="guide">遊び方</button>
+      <button type="button" class="cv-btn" data-cv="settings">設定</button>
+    </div>
+    <p class="cv-rec" id="coverRec"></p>
+    <footer class="cv-foot"><button type="button" class="linkbtn" data-cv="about">このゲームについて・利用条件</button><span>History Sevens <span id="coverVer"></span> · © 2026 ChalkDust</span></footer>
+  </div>
+</section>
+
+<div id="app" class="app">
+  <header class="top">
+    <h1 class="logo">History Sevens <small>― 歴史をつなぐ ―</small></h1>
+    <nav class="tools" aria-label="メニュー">
+      <button type="button" class="tool snd" id="btnSound" title="効果音" aria-pressed="false" aria-label="効果音を消す">🔊</button>
+      <button type="button" class="tool" id="btnTimeline" title="年表">年表</button>
+      <button type="button" class="tool" id="btnRules" title="遊び方">遊び方</button>
+      <button type="button" class="tool" id="btnSettings" title="設定">設定</button>
+      <button type="button" class="tool primary" id="btnNew">新しく配る</button>
+    </nav>
+  </header>
+
+  <section id="seats" class="seats" aria-label="相手"></section>
+
+  <main class="table">
+    <div id="chainBanner" class="chain-banner" role="status" hidden></div>
+    <div id="board" class="board" aria-label="場（地域ごとに1行、7番から左右へ）"></div>
+    <div id="boardEnds" class="board-ends" aria-label="場（地域ごとの両端）"></div>
+  </main>
+
+  <div id="neutral" class="neutral" aria-label="公開の中立札" hidden></div>
+
+  <div class="logbar">
+    <div id="log" class="log" aria-live="polite"></div>
+    <button type="button" id="btnFast" class="fast" hidden>結果まで早送り ▸▸</button>
+  </div>
+
+  <section class="me" aria-label="あなた">
+    <div class="me-bar">
+      <div id="meInfo" class="me-info"></div>
+      <div id="detail" class="detail"></div>
+      <div class="acts">
+        <button type="button" id="btnPlay" class="act play" disabled>出す</button>
+        <button type="button" id="btnPass" class="act pass" disabled>パス</button>
+      </div>
+    </div>
+    <div id="hand" class="hand" aria-label="手札"></div>
+  </section>
+</div>
+
+<div id="modal" class="modal" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <header class="sheet-head">
+      <h2 id="modalTitle"></h2>
+      <button type="button" class="close" id="modalClose" aria-label="閉じる">×</button>
+    </header>
+    <div id="modalBody" class="sheet-body"></div>
+    <footer id="modalFoot" class="sheet-foot"></footer>
+  </div>
+</div>
+<div id="finale" class="finale" role="status" hidden></div>
+<div id="toast" class="toast" role="status" hidden></div>
+
+<script src="data/cards.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/cardsets.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/sound.js"></script>
+<script src="js/characters.js"></script>
+<script src="js/view.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
