@@ -9,7 +9,7 @@
   const E = H.Engine, AI = H.AI, V = H.View, CS = H.CardSets, SND = H.Sound, CH = H.Characters;
   const $ = V.$, esc = V.esc, yr = V.yr;
 
-  const VERSION = "v1.0";
+  const VERSION = "v1.1";
   const SETTINGS_KEY = "hsv_settings_v1";
   const STATS_KEY = "hsv_stats_v2";
   const SPEED = { slow: 1300, normal: 750, fast: 320 };
@@ -41,6 +41,8 @@
       cards: CS.MODES[s.cards] ? s.cards : "random",
       sound: s.sound !== false,
       volume: VOLUMES.indexOf(s.volume) >= 0 ? s.volume : 70,
+      bgm: s.bgm !== false,                                              // v1.1：BGM（効果音とは別に入り切り・音量）
+      bgmVolume: VOLUMES.indexOf(s.bgmVolume) >= 0 ? s.bgmVolume : 40,
       fx: s.fx === "short" ? "short" : "full",
       guided: s.guided === true,      // 「はじめての方へ」の図解を見たか
     };
@@ -71,6 +73,8 @@
   };
   SND.setMuted(!S.settings.sound);
   SND.setVolume(S.settings.volume / 100);
+  SND.setBgmMuted(!S.settings.bgm);
+  SND.setBgmVolume(S.settings.bgmVolume / 100);
 
   /* 自由対戦：あなた＋3性格の CPU（席は配りごとに無作為） */
   function playersFor(seed) {
@@ -147,6 +151,7 @@
     addLog(`各地域の起点（7番）を場に置き、残り48枚を12枚ずつ配りました（${esc(CS.MODES[mode].name)}）。`);
     addLog(`先手は <b>${esc(nameOf(S.g.starter))}</b>（くじ引き）。`);
     SND.play("deal");
+    SND.bgm("battle");
     // 開始のひとこと：宿敵がいればその人、いなければだれか1人
     const rv = S.ui.rival && cpuOf(S.ui.rival);
     if (rv) say(rv.i, "rival", true);
@@ -354,6 +359,7 @@
   function endFinale() {
     clearTimeout(S.finaleTimer);
     V.finale(null);
+    if (S.g && S.g.over && S.finale) SND.bgm(S.finale.won ? "victory" : "defeat");
     if (S.g && S.g.over && !V.modalOpen()) showResults();
   }
 
@@ -381,6 +387,7 @@
     return Object.assign(r, { p: loser.i, ai: loser.ai, won: true, hard: false, cls: rv ? "fin-win fin-rival" : "fin-win", size: rv ? "rival" : "win", ctx: c });
   }
   function finaleSounds(f, short) {
+    SND.bgm(null);                                  // 勝敗の演出のあいだは BGM を止める（結果の画面で流し直す）
     if (f.won) { SND.play(f.size === "rival" ? "rivalWin" : "win"); return; }
     if (short) { SND.play("jingle", { who: f.ai }); SND.play("lose", { delay: 0.6 }); return; }
     SND.play("jingle", { who: f.ai });
@@ -690,7 +697,7 @@
       <ul>
         <li>3人の肖像は、このゲームのためにプログラム（SVG）で描いた似顔絵です。実在の肖像画・写真を写したものではありません。</li>
         <li>人物のセリフは、すべてゲーム上の創作です。史実の発言ではありません。</li>
-        <li>効果音は、ブラウザの中でその場で合成しています（録音した音源ファイルは使っていません）。</li>
+        <li>効果音と BGM は、ブラウザの中でその場で合成しています（録音した音源ファイルは使っていません）。BGM の4曲はこのゲームのための自作で、既存の曲の旋律は使っていません。</li>
         <li>外部の画像・フォント・ライブラリは使っていません（文字は端末に入っている書体で表示します）。</li>
       </ul>
       <h3>カードの内容について</h3>
@@ -709,6 +716,7 @@
     Object.values(S.speechTimers).forEach(clearTimeout);
     $("cover").hidden = false;                     // 先に出す（小窓を閉じたときの schedule を止めるため）
     document.body.classList.add("on-cover");
+    SND.bgm("title");
     V.closeModal();
     V.chainBanner(null); V.finale(null);
     $("toast").hidden = true;
@@ -779,6 +787,9 @@
         ${radio("sound", "on", "鳴らす", s.sound ? "on" : "off")}${radio("sound", "off", "消音", s.sound ? "on" : "off")}
         <label class="vol">音量 <input type="range" name="volume" min="0" max="100" step="10" value="${s.volume}" aria-label="音量"><output id="volOut">${s.volume}</output></label>
         <div class="try" role="group" aria-label="試し聞き"><span>試し聞き：</span>${TRY.map(([k, l]) => `<button type="button" class="tbtn" data-snd="${k}">${l}</button>`).join("")}</div></fieldset>
+      <fieldset><legend>BGM <small>（効果音とは別に調整できます）</small></legend>
+        ${radio("bgm", "on", "流す", s.bgm ? "on" : "off")}${radio("bgm", "off", "止める", s.bgm ? "on" : "off")}
+        <label class="vol">BGM の音量 <input type="range" name="bgmVolume" min="0" max="100" step="10" value="${s.bgmVolume}" aria-label="BGM の音量"><output id="bgmOut">${s.bgmVolume}</output></label></fieldset>
       <fieldset><legend>勝敗の演出</legend>
         ${radio("fx", "full", "ふつう（約3秒・タップで飛ばせる）", s.fx)}${radio("fx", "short", "短め（約1秒）", s.fx)}</fieldset>
       <fieldset><legend>出せる札を光らせる</legend>
@@ -790,16 +801,20 @@
     const foot = (S.g && !coverOpen() ? `<button type="button" class="btn" data-act="toTitle">タイトルへ</button>` : "") +
       `<button type="button" class="btn" data-act="saveSettings" data-autofocus>保存</button>
       <button type="button" class="btn primary" data-act="saveSettingsNew">${S.g && !coverOpen() ? "保存して新しく配る" : "保存して対戦をはじめる"}</button>`;
-    V.openModal("設定", body, foot, { onClose: schedule });
+    V.openModal("設定", body, foot, { onClose: () => {                // 保存せずに閉じたら、試しに動かした音量・BGM を元に戻す
+      SND.setVolume(S.settings.volume / 100); SND.setBgmMuted(!S.settings.bgm); SND.setBgmVolume(S.settings.bgmVolume / 100); schedule(); } });
   }
   function readSettings() {
     const f = $("settingsForm");
     if (!f) return;
     const v = (n) => { const x = f.querySelector(`input[name="${n}"]:checked`); return x ? x.value : null; };
-    const vol = f.querySelector('input[name="volume"]');
-    S.settings = cleanSettings({ passes: Number(v("passes")), hint: v("hint") !== "off", speed: v("speed"), cards: v("cards"), sound: v("sound") !== "off", volume: vol ? Number(vol.value) : S.settings.volume, fx: v("fx"), guided: S.settings.guided });
+    const vol = f.querySelector('input[name="volume"]'), bv = f.querySelector('input[name="bgmVolume"]');
+    S.settings = cleanSettings({ passes: Number(v("passes")), hint: v("hint") !== "off", speed: v("speed"), cards: v("cards"), sound: v("sound") !== "off", volume: vol ? Number(vol.value) : S.settings.volume, fx: v("fx"), guided: S.settings.guided,
+      bgm: v("bgm") !== "off", bgmVolume: bv ? Number(bv.value) : S.settings.bgmVolume });
     SND.setMuted(!S.settings.sound);
     SND.setVolume(S.settings.volume / 100);
+    SND.setBgmMuted(!S.settings.bgm);
+    SND.setBgmVolume(S.settings.bgmVolume / 100);
     save(SETTINGS_KEY, S.settings);
   }
 
@@ -888,6 +903,8 @@
       if (b) onModalAction(b.dataset.act);
     });
     $("modal").addEventListener("input", (e) => {
+      if (e.target.name === "bgmVolume") { $("bgmOut").textContent = e.target.value; SND.setBgmVolume(Number(e.target.value) / 100); return; }
+      if (e.target.name === "bgm") { SND.setBgmMuted(e.target.value === "off"); return; }
       if (e.target.name !== "volume") return;
       $("volOut").textContent = e.target.value;
       SND.setVolume(Number(e.target.value) / 100);

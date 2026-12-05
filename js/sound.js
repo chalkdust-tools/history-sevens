@@ -1,4 +1,4 @@
-/* History Sevens ― sound.js（v0.3）
+/* History Sevens ― sound.js（v0.3 の効果音。公開版 v1.1 で BGM を追加：場面ごとの自作曲4曲・効果音とは別に音量と入り切り）
  * 効果音。音源ファイルは使わず、ブラウザの Web Audio で毎回合成する（素材の権利の心配がない）。
  *   play(name, {delay, step, n, cpu})  鳴らす。消音中・音が使えない環境では何もしない
  *   unlock()                   最初のクリックで呼ぶ（ブラウザは操作の前に音を出させない）
@@ -22,7 +22,7 @@
  */
 (function (root) {
   "use strict";
-  let ctx = null, master = null, muted = false, volume = 0.7;
+  let ctx = null, master = null, outNode = null, muted = false, volume = 0.7;
   const OUT_GAIN = 0.8;   // 音量 1.0 のときの最終的な大きさ
   const history = [];
 
@@ -36,14 +36,16 @@
       master.gain.value = volume * OUT_GAIN;
       // 大きな和音でも割れないように軽く抑える
       const comp = ctx.createDynamicsCompressor ? ctx.createDynamicsCompressor() : null;
-      if (comp) { comp.threshold.value = -14; comp.ratio.value = 6; master.connect(comp); comp.connect(ctx.destination); }
-      else master.connect(ctx.destination);
+      if (comp) { comp.threshold.value = -14; comp.ratio.value = 6; comp.connect(ctx.destination); outNode = comp; }
+      else outNode = ctx.destination;
+      master.connect(outNode);
     } catch (e) { ctx = null; }
     return ctx;
   }
   function unlock() {
     const c = ensure();
-    if (c && c.state === "suspended" && c.resume) c.resume().catch(() => {});
+    if (c && c.state === "suspended" && c.resume) c.resume().then(() => { if (want && !cur) bgm(want); }).catch(() => {});
+    else if (c && want && !cur) bgm(want);
   }
 
   /* 音の部品 */
@@ -71,7 +73,7 @@
     g.gain.exponentialRampToValueAtTime(peak, t + atk);
     if (opt.hold) g.gain.setValueAtTime(peak, t + atk + opt.hold);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g); out.connect(master);
+    o.connect(g); out.connect(opt.dest || master);
     o.start(t); o.stop(t + dur + 0.05);
   }
   function noise(c, t, dur, opt) {
@@ -86,7 +88,7 @@
     if (opt.freqTo) f.frequency.exponentialRampToValueAtTime(opt.freqTo, t + dur);
     f.Q.value = opt.q || 0.8;
     g.gain.value = opt.gain || 0.4;
-    src.connect(f); f.connect(g); g.connect(master);
+    src.connect(f); f.connect(g); g.connect(opt.dest || master);
     src.start(t);
   }
   const NOTE = (semi) => 440 * Math.pow(2, semi / 12);   // 0 = ラ(A4)、3 = ド(C5)
@@ -202,6 +204,114 @@
     voice(c, t) { tone(c, t, NOTE(10), 0.08, { gain: 0.07 }); tone(c, t + 0.07, NOTE(14), 0.1, { gain: 0.06 }); },
   };
 
+  // ================= BGM（開発版 v0.5 の自作曲から、七並べに使う4曲。既存作品の旋律は使っていない） =================
+  /* 書き方：mel = [[半音, 拍], …]（半音 null は休み。ラ(A4)=0）、chords = [[根音, "m"|"M"|"7", 拍], …]
+   * drums = 1小節16分音符の並び（k 大太鼓 / s 小太鼓 / h ハイハット / t ティンパニ / . なし） */
+  const TRACKS = {
+    // タイトル：笛と弦でゆっくり（ニ短調）
+    title: { bpm: 76, vol: 0.8, lead: "flute", pad: true, bass: "slow", drums: ["t...............", "................"],
+      chords: [[-7, "m", 4], [-11, "M", 4], [-16, "M", 4], [-9, "M", 4], [-7, "m", 4], [-14, "m", 4], [-12, "M", 4], [-12, "7", 4]],
+      mel: [[0, 1], [5, 1], [7, 1], [8, 1], [10, 1.5], [8, .5], [7, 1], [5, 1], [3, 2], [0, 1], [3, 1], [7, 3], [null, 1],
+        [8, 1], [7, 1], [5, 1], [0, 1], [1, 1.5], [0, .5], [-2, 1], [1, 1], [0, 1], [4, 1], [7, 1], [10, 1], [12, 3], [null, 1]] },
+    // 対戦：緊張した速い曲（イ短調）
+    battle: { bpm: 138, lead: "lead", pad: false, bass: "ostinato", drums: ["k...s..kk.k.s...", "k...s..kk.k.s.ss"],
+      chords: [[-12, "m", 4], [-16, "M", 4], [-14, "M", 4], [-17, "M", 4], [-12, "m", 4], [-16, "M", 4], [-19, "m", 4], [-17, "M", 4]],
+      mel: [[7, .5], [7, .5], [12, 1], [10, .5], [7, .5], [5, 1], [3, 1], [5, .5], [7, .5], [8, 1], [7, 1],
+        [5, .5], [5, .5], [10, 1], [8, .5], [5, .5], [2, 1], [-1, 1], [2, 1], [7, 2],
+        [12, .5], [10, .5], [7, 1], [12, .5], [10, .5], [7, 1], [8, 1], [7, .5], [5, .5], [3, 2],
+        [5, .5], [7, .5], [8, 1], [12, 1], [8, 1], [7, 1], [11, 1], [14, 1], [null, 1]] },
+    // 勝利の結果：明るい凱歌（ハ長調）
+    victory: { bpm: 120, lead: "brass", pad: true, bass: "march", drums: ["k...s...k.k.s...", "k...s...k.k.s.s."],
+      chords: [[-9, "M", 4], [-16, "M", 4], [-14, "M", 4], [-9, "M", 4]],
+      mel: [[3, 1], [7, 1], [10, 1], [15, 1], [12, 1.5], [10, .5], [8, 1], [12, 1], [10, 1], [8, .5], [7, .5], [5, 1], [2, 1], [3, 3], [null, 1]] },
+    // 敗北の結果：静かな哀歌（イ短調）
+    defeat: { bpm: 66, vol: 0.5, lead: "flute", pad: true, bass: "slow", drums: ["................"],
+      chords: [[-12, "m", 4], [-19, "m", 4], [-17, "M", 4], [-12, "m", 4]],
+      mel: [[7, 2], [5, 1], [3, 1], [2, 2], [0, 2], [-1, 1], [2, 1], [5, 1], [3, 1], [0, 4]] },
+  };
+  const CHORD = { m: [0, 3, 7], M: [0, 4, 7], "7": [0, 4, 7, 10] };
+  /* 曲を「拍 → 音」の並びに直す（1周ぶん） */
+  function compile(tr) {
+    const ev = [];
+    let b = 0;
+    tr.mel.forEach(([s, l]) => { if (s !== null) ev.push({ b, i: tr.lead, s, l }); b += l; });
+    let cb = 0;
+    tr.chords.forEach(([r, q, l]) => {
+      if (tr.pad) CHORD[q].forEach((iv) => ev.push({ b: cb, i: "pad", s: r + 12 + iv, l }));
+      if (tr.bass === "slow") ev.push({ b: cb, i: "bass", s: r - 12, l });
+      else if (tr.bass === "march") [0, 1, 2, 3].forEach((k) => ev.push({ b: cb + k, i: "bass", s: r - 12 + (k % 2 ? 7 : 0), l: .9 }));
+      else if (tr.bass === "ostinato") for (let k = 0; k < l * 2; k++) ev.push({ b: cb + k / 2, i: "bass", s: r - 12 + (k % 4 === 2 ? 12 : 0), l: .45 });
+      for (let bar = 0; bar < l / 4; bar++) {
+        const pat = tr.drums[((cb / 4) + bar) % tr.drums.length];
+        for (let k = 0; k < 16; k++) if (pat[k] !== ".") ev.push({ b: cb + bar * 4 + k / 4, i: "d" + pat[k] });
+      }
+      cb += l;
+    });
+    return { ev: ev.sort((x, y) => x.b - y.b), beats: Math.max(b, cb), spb: 60 / tr.bpm };
+  }
+  const INST = {
+    lead: (c, t, s, d, out) => { tone(c, t, NOTE(s), d * 0.95, { type: "square", gain: 0.06, attack: 0.02, lp: 2000, lpTo: 1200, hold: d * 0.5, vib: 5, vibDepth: 4, dest: out });
+      tone(c, t, NOTE(s), d * 0.95, { type: "sawtooth", gain: 0.03, attack: 0.02, lp: 1400, hold: d * 0.5, detune: 7, dest: out }); },
+    brass: (c, t, s, d, out) => tone(c, t, NOTE(s), d * 0.95, { type: "sawtooth", gain: 0.07, attack: 0.04, lp: 2600, lpTo: 1000, hold: d * 0.5, dest: out }),
+    flute: (c, t, s, d, out) => tone(c, t, NOTE(s), d * 0.98, { gain: 0.09, attack: 0.06, hold: d * 0.6, vib: 5, vibDepth: 5, dest: out }),
+    pad: (c, t, s, d, out) => { tone(c, t, NOTE(s), d, { type: "sawtooth", gain: 0.018, attack: 0.25, lp: 900, hold: d * 0.7, dest: out });
+      tone(c, t, NOTE(s), d, { type: "sawtooth", gain: 0.014, attack: 0.25, lp: 900, hold: d * 0.7, detune: -9, dest: out }); },
+    bass: (c, t, s, d, out) => tone(c, t, NOTE(s), d * 0.9, { type: "triangle", gain: 0.12, attack: 0.01, hold: d * 0.4, dest: out }),
+    dk: (c, t, s, d, out) => tone(c, t, 110, 0.25, { gain: 0.22, to: 45, glide: 0.18, dest: out }),
+    ds: (c, t, s, d, out) => noise(c, t, 0.1, { freq: 2600, q: 0.6, gain: 0.12, decay: 3, dest: out }),
+    dh: (c, t, s, d, out) => noise(c, t, 0.03, { filter: "highpass", freq: 8000, gain: 0.05, decay: 4, dest: out }),
+    dt: (c, t, s, d, out) => { tone(c, t, 82, 0.6, { gain: 0.2, to: 70, dest: out }); noise(c, t, 0.08, { freq: 500, gain: 0.06, decay: 3, dest: out }); },
+  };
+  const BGM_GAIN = 0.9;
+  let bgmBus = null, bgmVol = 0.4, bgmMuted = false, cur = null, want = null, bgmTimer = 0;
+  function bgmReady() {
+    const c = ensure();
+    if (!c) return null;
+    if (!bgmBus) {
+      bgmBus = c.createGain();
+      bgmBus.gain.value = bgmMuted ? 0 : bgmVol * BGM_GAIN;
+      bgmBus.connect(outNode || c.destination);
+    }
+    return c;
+  }
+  /* 場面の曲を流す（name = null で止める）。同じ曲ならそのまま。前の曲は少しずつ消す */
+  function bgm(name) {
+    want = name && TRACKS[name] ? name : null;
+    const c = bgmReady();
+    if (!c || c.state !== "running") return false;
+    if (cur && cur.name === want) return true;
+    if (cur) {
+      const old = cur;
+      try { old.gain.gain.setTargetAtTime(0.0001, c.currentTime, 0.25); } catch (e) { /* 何もしない */ }
+      setTimeout(() => { try { old.gain.disconnect(); } catch (e) { /* 何もしない */ } }, 1500);
+      cur = null;
+    }
+    clearInterval(bgmTimer);
+    if (!want) return true;
+    const song = compile(TRACKS[want]);
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, c.currentTime);
+    g.gain.setTargetAtTime(TRACKS[want].vol || 1, c.currentTime + 0.05, 0.4);
+    g.connect(bgmBus);
+    cur = { name: want, song, gain: g, t0: c.currentTime + 0.12, k: 0, loop: 0 };
+    const tick = () => {
+      if (!cur || cur.gain !== g) return;
+      const horizon = c.currentTime + 0.6;
+      const len = song.beats * song.spb;
+      for (;;) {
+        const e = song.ev[cur.k];
+        const at = cur.t0 + cur.loop * len + e.b * song.spb;
+        if (at > horizon) break;
+        if (at > c.currentTime - 0.05) { try { INST[e.i](c, Math.max(at, c.currentTime), e.s, (e.l || 0.25) * song.spb, g); } catch (x) { /* 何もしない */ } }
+        cur.k++;
+        if (cur.k >= song.ev.length) { cur.k = 0; cur.loop++; }
+      }
+    };
+    tick();
+    bgmTimer = setInterval(tick, 200);
+    return true;
+  }
+
   function play(name, opt) {
     opt = opt || {};
     history.push({ name, step: opt.step || 0, delay: opt.delay || 0, tier: opt.tier || 0, who: opt.who || null, muted });
@@ -226,8 +336,28 @@
     return oc.startRendering().then((b) => ({ data: b.getChannelData(0), rate }));
   }
 
+  /* テスト用：BGM を画面の外で波形にする（secs 秒ぶん） */
+  function renderBgm(name, secs) {
+    const OAC = root.OfflineAudioContext || root.webkitOfflineAudioContext;
+    if (!OAC || !TRACKS[name]) return Promise.resolve(null);
+    const rate = 22050, oc = new OAC(1, Math.ceil(rate * secs), rate);
+    const g = oc.createGain(); g.gain.value = TRACKS[name].vol || 1; g.connect(oc.destination);
+    const song = compile(TRACKS[name]), len = song.beats * song.spb;
+    for (let loop = 0; loop * len < secs; loop++) song.ev.forEach((e) => {
+      const at = loop * len + e.b * song.spb;
+      if (at < secs) INST[e.i](oc, at, e.s, (e.l || 0.25) * song.spb, g);
+    });
+    return oc.startRendering().then((b) => ({ data: b.getChannelData(0), rate, loopSecs: len, notes: song.ev.length }));
+  }
+
   root.HSV.Sound = {
-    play, unlock, history, chainTier, renderOffline, names: Object.keys(SFX),
+    play, unlock, history, chainTier, renderOffline, renderBgm, names: Object.keys(SFX), bgm, TRACKS: Object.keys(TRACKS),
+    bgmNow() { return cur ? cur.name : null; },
+    bgmWanted() { return want; },
+    setBgmVolume(v) { bgmVol = Math.max(0, Math.min(1, Number(v) || 0)); if (bgmBus) bgmBus.gain.value = bgmMuted ? 0 : bgmVol * BGM_GAIN; },
+    getBgmVolume() { return bgmVol; },
+    setBgmMuted(v) { bgmMuted = !!v; if (bgmBus) bgmBus.gain.value = bgmMuted ? 0 : bgmVol * BGM_GAIN; },
+    isBgmMuted() { return bgmMuted; },
     setMuted(v) { muted = !!v; },
     isMuted() { return muted; },
     setVolume(v) { volume = Math.max(0, Math.min(1, Number(v) || 0)); if (master) master.gain.value = volume * OUT_GAIN; },
